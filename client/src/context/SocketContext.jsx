@@ -2,8 +2,12 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
 const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL?.trim() ||
-  (import.meta.env.DEV || isLocal ? 'http://localhost:5000' : '');
+const rawSocketUrl = import.meta.env.VITE_SOCKET_URL?.trim().replace(/\/+$/, '');
+const SOCKET_URL = rawSocketUrl
+  ? (/^(https?|wss?):\/\//i.test(rawSocketUrl) || rawSocketUrl.startsWith('/')
+      ? rawSocketUrl
+      : `${isLocal ? 'http' : 'https'}://${rawSocketUrl}`)
+  : (import.meta.env.DEV || isLocal ? 'http://localhost:5000' : '');
 
 const SocketContext = createContext(null);
 
@@ -55,7 +59,7 @@ export function SocketProvider({ children }) {
   }, []);
 
   return (
-    <SocketContext.Provider value={{ socket, connected, connectionError }}>
+    <SocketContext.Provider value={{ socket, connected, connectionError, socketUrl: SOCKET_URL }}>
       {children}
     </SocketContext.Provider>
   );

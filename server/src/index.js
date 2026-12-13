@@ -14,10 +14,25 @@ const app = express();
 const server = http.createServer(app);
 
 const clientOrigins = new Set(['http://localhost:5173', 'http://localhost:4173']);
-for (const url of (process.env.CLIENT_URL || '').split(',')) {
-  if (url.trim()) clientOrigins.add(new URL(url.trim()).origin);
+let allowAllOrigins = false;
+for (const raw of (process.env.CLIENT_URL || '').split(',')) {
+  const value = raw.trim();
+  if (!value) continue;
+  if (value === '*') {
+    allowAllOrigins = true;
+    continue;
+  }
+  try {
+    const candidate = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    clientOrigins.add(new URL(candidate).origin);
+  } catch {
+    console.warn(`⚠️  Ignoring invalid CLIENT_URL entry: ${value}`);
+  }
 }
-const corsOptions = { origin: [...clientOrigins], credentials: true };
+const corsOptions = {
+  origin: allowAllOrigins ? true : [...clientOrigins],
+  credentials: true,
+};
 
 const io = new Server(server, {
   cors: {
@@ -33,7 +48,7 @@ app.use(cors(corsOptions));
 app.use(express.json());
 
 // ─── REST Routes ─────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
+app.get('/api/health', (req, res) => res.json({ status: 'ok', sharedRooms: true, timestamp: new Date().toISOString() }));
 
 app.get('/api/rooms/:roomCode/exists', (req, res) => {
   const RoomStore = require('./services/roomStore');
@@ -61,22 +76,21 @@ function startServer() {
   server.listen(PORT, () => {
     console.log(`\n🎲 Bingo Server running on http://localhost:${PORT}`);
     console.log(`🔌 Socket.IO ready`);
-    console.log(`📦 Client origins: ${[...clientOrigins].join(', ')}\n`);
+    console.log(`📦 Client origins: ${allowAllOrigins ? '*' : [...clientOrigins].join(', ')}\n`);
   });
 }
 
+startServer();
+
 if (MONGODB_URI) {
   mongoose
-    .connect(MONGODB_URI)
+    .connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
     .then(() => {
       console.log('✅ MongoDB connected');
-      startServer();
     })
     .catch((err) => {
       console.warn('⚠️  MongoDB connection failed, running without DB:', err.message);
-      startServer();
     });
 } else {
   console.warn('⚠️  No MONGODB_URI set — running in-memory mode');
-  startServer();
 }

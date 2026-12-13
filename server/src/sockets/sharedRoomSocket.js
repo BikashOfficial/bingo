@@ -29,6 +29,7 @@ function registerSharedActivity(socket, section, store, create, join) {
 
 function registerSharedRoomHandlers(io, socket) {
   const broadcast = (room) => {
+    if (!room) return;
     const active = [...room.members.values()].filter(member => member.socketId);
     const profiles = active.map(({ name, character }) => ({ name, character }));
     io.to(channel(room.code)).emit('shared_members', { code: room.code, names: active.map(m => m.name), profiles });
@@ -45,32 +46,38 @@ function registerSharedRoomHandlers(io, socket) {
 
   const enter = (details, reply, create) => {
     if (typeof reply !== 'function') return;
-    if (socket.data.sharedRoom) return reply({ error: 'Leave your current room first.' });
-    const name = typeof details?.name === 'string' ? details.name.trim() : '';
-    if (!name || name.length > 20) return reply({ error: 'Enter a name between 1 and 20 characters.' });
+    try {
+      if (socket.data.sharedRoom) return reply({ error: 'Leave your current room first.' });
+      const name = typeof details?.name === 'string' ? details.name.trim() : '';
+      if (!name || name.length > 20) return reply({ error: 'Enter a name between 1 and 20 characters.' });
 
-    let room;
-    if (create) {
-      let code;
-      do { code = generateRoomCode(); } while (rooms.has(code));
-      room = { code, members: new Map() };
-      rooms.set(code, room);
-    } else {
-      const code = typeof details?.code === 'string' ? details.code.trim().toUpperCase() : '';
-      room = rooms.get(code);
-      if (!room) return reply({ error: 'Room not found. Check the invitation code and try again.' });
-      if ([...room.members.values()].some((member) => member.name.toLowerCase() === name.toLowerCase())) {
-        return reply({ error: 'That name is already in use in this room.' });
+      let room;
+      if (create) {
+        let code;
+        do { code = generateRoomCode(); } while (rooms.has(code));
+        room = { code, members: new Map() };
+        rooms.set(code, room);
+      } else {
+        const code = typeof details?.code === 'string' ? details.code.trim().toUpperCase() : '';
+        room = rooms.get(code);
+        if (!room) return reply({ error: 'Room not found. Check the invitation code and try again.' });
+        if ([...room.members.values()].some((member) => member.name.toLowerCase() === name.toLowerCase())) {
+          return reply({ error: 'That name is already in use in this room.' });
+        }
       }
-    }
 
-    const token = randomUUID();
-    const member = { name, character: characters.has(details.character) ? details.character : 'pippa' };
-    room.members.set(token, member);
-    attach(room, token, member, reply);
+      const token = randomUUID();
+      const member = { name, character: characters.has(details?.character) ? details.character : 'pippa' };
+      room.members.set(token, member);
+      attach(room, token, member, reply);
+    } catch (err) {
+      console.error('[shared_enter error]', err);
+      reply({ error: 'Could not enter shared room. Try again.' });
+    }
   };
 
   const remove = (room, token) => {
+    if (!room) return;
     room.members.delete(token);
     if (!room.members.size) rooms.delete(room.code);
     else broadcast(room);
@@ -86,11 +93,18 @@ function registerSharedRoomHandlers(io, socket) {
   });
   socket.on('shared_resume', (details, reply) => {
     if (typeof reply !== 'function') return;
-    if (socket.data.sharedRoom) return reply({ error: 'You are already in a room.' });
-    const room = rooms.get(details?.code);
-    const member = room?.members.get(details?.token);
-    if (!member || member.socketId) return reply({ error: 'Your room session has ended.' });
-    attach(room, details.token, member, reply);
+    try {
+      if (socket.data.sharedRoom) return reply({ error: 'You are already in a room.' });
+      const code = typeof details?.code === 'string' ? details.code.trim().toUpperCase() : '';
+      const token = typeof details?.token === 'string' ? details.token : '';
+      const room = rooms.get(code);
+      const member = room?.members.get(token);
+      if (!member || member.socketId) return reply({ error: 'Your room session has ended.' });
+      attach(room, token, member, reply);
+    } catch (err) {
+      console.error('[shared_resume error]', err);
+      reply({ error: 'Could not resume your room session.' });
+    }
   });
   socket.on('shared_leave', () => {
     const membership = socket.data.sharedRoom;
@@ -104,6 +118,7 @@ function registerSharedRoomHandlers(io, socket) {
     if (!membership || membership.member.socketId !== socket.id) return;
     const { code, token, member } = membership;
     const room = rooms.get(code);
+    if (!room) return;
     member.socketId = null;
     broadcast(room);
     member.expiry = setTimeout(() => remove(room, token), 30000);

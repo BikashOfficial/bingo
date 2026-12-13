@@ -27,8 +27,25 @@ function storeSession(session) {
   }
 }
 
+async function checkServerSupportsSharedRooms(socketUrl) {
+  if (!socketUrl) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const httpBase = socketUrl.replace(/^ws(s?):\/\//i, 'http$1://');
+    const res = await fetch(`${httpBase}/api/health`, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.sharedRooms === true;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function SharedRoomProvider({ children }) {
-  const { socket, connected } = useSocket();
+  const { socket, connected, socketUrl } = useSocket();
   const { dispatch: dispatchBingo, state: bingo } = useGame();
   const { dispatch: dispatchDots, state: dots } = useDotsBoxes();
   const { dispatch: dispatchChat, state: chat } = useChat();
@@ -48,22 +65,25 @@ export function SharedRoomProvider({ children }) {
   useEffect(() => {
     if (!socket) return;
 
-    const resume = () => {
+    const resume = async () => {
       const saved = sessionRef.current;
       if (!saved) return;
-      socket.emit('shared_resume', saved, (result) => {
+      try {
+        const result = await socket.timeout(10000).emitWithAck('shared_resume', saved);
         if (sessionRef.current?.token !== saved.token) return;
-        if (result.error) {
+        if (!result || result.error) {
           storeSession(null);
           sessionRef.current = null;
           setSession(null);
           setReady(false);
-          toast.error(result.error);
+          if (result?.error) toast.error(result.error);
           return;
         }
         setSession(result);
         setReady(true);
-      });
+      } catch {
+        if (sessionRef.current?.token === saved.token) setReady(false);
+      }
     };
     const disconnect = () => setReady(false);
     socket.on('connect', resume);
@@ -84,13 +104,19 @@ export function SharedRoomProvider({ children }) {
   const enter = async (action, details) => {
     if (!socket?.connected) return 'The room server is connecting. Try again in a moment.';
     try {
-      const result = await socket.timeout(8000).emitWithAck(`shared_${action}`, { ...details, character });
+      const result = await socket.timeout(12000).emitWithAck(`shared_${action}`, { ...details, character });
+      if (!result || typeof result !== 'object') return 'The room server returned an unexpected response. Try again.';
       if (result.error) return result.error;
       storeSession(result);
       sessionRef.current = result;
       setSession(result);
       setReady(true);
     } catch {
+      if (!socket.connected) return 'Lost connection to the room server. Try again.';
+      const supported = await checkServerSupportsSharedRooms(socketUrl);
+      if (supported === false) {
+        return 'The deployed room server is out of date and needs to be redeployed.';
+      }
       return 'The room server did not respond. Try again.';
     }
   };

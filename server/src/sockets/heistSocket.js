@@ -1,7 +1,12 @@
 const { performance } = require('node:perf_hooks');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { sharedActivityCode } = require('./sharedRoomSocket');
 
-const engine = import('../../../client/src/heist/engine.mjs');
+const engine = import(pathToFileURL(path.join(__dirname, '../heist/engine.mjs')).href).catch((err) => {
+  console.error('[Heist] Failed to load engine:', err);
+  return null;
+});
 const matches = new Map();
 const roles = ['thief', 'police'];
 
@@ -27,24 +32,30 @@ function registerHeistHandlers(socket) {
 
   socket.on('heist_join', async reply => {
     if (typeof reply !== 'function') return;
-    const code = sharedActivityCode(socket, 'HEIST');
-    if (!code) return reply({ error: 'Rejoin your shared room first.' });
-    await engine;
-    if (!socket.connected || sharedActivityCode(socket, 'HEIST') !== code) return;
-    const { token, member } = socket.data.sharedRoom;
-    match = matches.get(code) || { code, seats: [] };
-    seat = match.seats.find(player => player.token === token);
-    if (!seat && match.seats.length >= 2) return reply({ error: 'Both roles are taken.' });
-    if (!seat) {
-      seat = { token, name:member.name, role: roles.find(role=>!match.seats.some(p=>p.role===role)), ready:false };
-      match.seats.push(seat);
+    try {
+      const code = sharedActivityCode(socket, 'HEIST');
+      if (!code) return reply({ error: 'Rejoin your shared room first.' });
+      const rules = await engine;
+      if (!rules) return reply({ error: 'Midnight Heist is temporarily unavailable on the server.' });
+      if (!socket.connected || sharedActivityCode(socket, 'HEIST') !== code) return reply({ error: 'Rejoin your shared room first.' });
+      const { token, member } = socket.data.sharedRoom;
+      match = matches.get(code) || { code, seats: [] };
+      seat = match.seats.find(player => player.token === token);
+      if (!seat && match.seats.length >= 2) return reply({ error: 'Both roles are taken.' });
+      if (!seat) {
+        seat = { token, name:member.name, role: roles.find(role=>!match.seats.some(p=>p.role===role)), ready:false };
+        match.seats.push(seat);
+      }
+      clearTimeout(seat.expiry);
+      seat.socket=socket;
+      matches.set(code,match);
+      reply({});
+      broadcast();
+      if (match.game) socket.emit('heist_frame', rules.snapshot(match.game,seat.role));
+    } catch (err) {
+      console.error('[heist_join error]', err);
+      reply({ error: 'Failed to join Midnight Heist.' });
     }
-    clearTimeout(seat.expiry);
-    seat.socket=socket;
-    matches.set(code,match);
-    reply({});
-    broadcast();
-    if (match.game) socket.emit('heist_frame', (await engine).snapshot(match.game,seat.role));
   });
 
   socket.on('heist_role', () => {
@@ -54,34 +65,43 @@ function registerHeistHandlers(socket) {
   });
 
   socket.on('heist_ready', async () => {
-    const rules=await engine;
-    if (!seat || match.closed || (match.game&&!match.game.winner)) return;
-    seat.ready=true;
-    if (match.seats.length===2&&match.seats.every(p=>p.ready&&p.socket)) {
-      if(match.game) for(const p of match.seats)p.role=p.role==='police'?'thief':'police';
-      const room=match;
-      room.game=rules.createGame(room.game?.cashCells);
-      let last=performance.now();
-      for (const p of room.seats) {
-        p.ready=false;
-        p.input={x:0,y:0};
-        p.socket.emit('heist_frame',rules.snapshot(room.game,p.role));
-      }
-      room.timer=setInterval(()=>{
-        const now=performance.now();
-        const inputs=Object.fromEntries(room.seats.map(p=>[p.role,now-p.inputAt<220?p.input:{}]));
-        let elapsed=(now-last)/1000;
-        last=now;
-        while(elapsed>0&&!room.game.winner){
-          const dt=Math.min(elapsed,1/60);
-          rules.step(room.game,inputs,dt);
-          elapsed-=dt;
+    try {
+      const rules=await engine;
+      if (!rules || !seat || match.closed || (match.game&&!match.game.winner)) return;
+      seat.ready=true;
+      if (match.seats.length===2&&match.seats.every(p=>p.ready&&p.socket)) {
+        if(match.game) for(const p of match.seats)p.role=p.role==='police'?'thief':'police';
+        const room=match;
+        room.game=rules.createGame(room.game?.cashCells);
+        let last=performance.now();
+        for (const p of room.seats) {
+          p.ready=false;
+          p.input={x:0,y:0};
+          p.socket.emit('heist_frame',rules.snapshot(room.game,p.role));
         }
-        for(const p of room.seats)p.socket?.emit('heist_frame',rules.snapshot(room.game,p.role));
-        if(room.game.winner)clearInterval(room.timer);
-      },33);
+        room.timer=setInterval(()=>{
+          try {
+            const now=performance.now();
+            const inputs=Object.fromEntries(room.seats.map(p=>[p.role,now-p.inputAt<220?p.input:{}]));
+            let elapsed=(now-last)/1000;
+            last=now;
+            while(elapsed>0&&!room.game.winner){
+              const dt=Math.min(elapsed,1/60);
+              rules.step(room.game,inputs,dt);
+              elapsed-=dt;
+            }
+            for(const p of room.seats)p.socket?.emit('heist_frame',rules.snapshot(room.game,p.role));
+            if(room.game.winner)clearInterval(room.timer);
+          } catch (err) {
+            console.error('[heist tick error]', err);
+            clearInterval(room.timer);
+          }
+        },33);
+      }
+      broadcast();
+    } catch (err) {
+      console.error('[heist_ready error]', err);
     }
-    broadcast();
   });
   socket.on('heist_input', input => {
     if(!seat||match.closed||seat.socket!==socket||!match.game||match.game.winner)return;
@@ -91,8 +111,12 @@ function registerHeistHandlers(socket) {
     seat.inputAt=performance.now();
   });
   socket.on('heist_ability', async action => {
-    const rules=await engine;
-    if(seat&&seat.socket===socket&&!match.closed&&match.game)rules.act(match.game,seat.role,action);
+    try {
+      const rules=await engine;
+      if(rules&&seat&&seat.socket===socket&&!match.closed&&match.game)rules.act(match.game,seat.role,action);
+    } catch (err) {
+      console.error('[heist_ability error]', err);
+    }
   });
   const leave=()=>{
     if(seat?.socket===socket&&!match.closed)close(match);
