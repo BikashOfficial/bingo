@@ -1,4 +1,5 @@
 const { generateRoomCode } = require("../utils/roomCode");
+const { canJoinActivity, registerSharedActivity, sharedActivityCode } = require("./sharedRoomSocket");
 const {
   generateBoard,
   getCompletedLines,
@@ -14,12 +15,12 @@ const RoomStore = require("../services/roomStore");
  */
 function registerGameHandlers(io, socket) {
   // ─── CREATE ROOM ────────────────────────────────────────────────────────────
-  socket.on("create_room", ({ playerName }) => {
+  const createRoom = ({ playerName }, sharedCode) => {
     try {
-      let roomCode;
-      do {
-        roomCode = generateRoomCode();
-      } while (RoomStore.has(roomCode));
+      let roomCode = sharedCode;
+      if (!roomCode) {
+        do { roomCode = generateRoomCode(); } while (RoomStore.has(roomCode));
+      }
 
       const board = generateBoard();
       const player = {
@@ -54,15 +55,16 @@ function registerGameHandlers(io, socket) {
       socket.emit("error", { message: "Failed to create room." });
       console.error("[create_room error]", err);
     }
-  });
+  };
+  socket.on("create_room", (details) => createRoom(details));
 
   // ─── JOIN ROOM ───────────────────────────────────────────────────────────────
-  socket.on("join_room", ({ roomCode, playerName }) => {
+  const joinRoom = ({ roomCode, playerName }) => {
     try {
       const code = (roomCode || "").toUpperCase().trim();
       const room = RoomStore.get(code);
 
-      if (!room) {
+      if (!room || !canJoinActivity(socket, "BINGO", code, playerName)) {
         socket.emit("room_error", {
           type: "not_found",
           message: "Invalid room code.",
@@ -75,7 +77,13 @@ function registerGameHandlers(io, socket) {
         (p) => p.playerName === playerName,
       );
       if (existingIdx !== -1) {
+        const previousId = room.players[existingIdx].socketId;
+        if (previousId !== socket.id && io.sockets.sockets.has(previousId)) {
+          socket.emit("room_error", { message: "That name is already playing. Choose another name." });
+          return;
+        }
         if (room.players[existingIdx].socketId !== socket.id) {
+          if (room.currentTurn === room.players[existingIdx].socketId) room.currentTurn = socket.id;
           room.players[existingIdx].socketId = socket.id;
           socket.join(code);
           io.to(code).emit("player_reconnected", { playerName });
@@ -86,6 +94,8 @@ function registerGameHandlers(io, socket) {
           opponent: room.players.find((_, i) => i !== existingIdx) || null,
           markedNumbers: room.markedNumbers,
           gameState: room.gameState,
+          winner: room.winner,
+          totalGames: room.totalGames || 0,
           currentTurn: room.currentTurn,
         });
         return;
@@ -99,7 +109,7 @@ function registerGameHandlers(io, socket) {
         return;
       }
 
-      if (room.players.length >= 2) {
+      if (room.players.length >= 2 || room.players.some((p) => p.socketId === socket.id)) {
         socket.emit("room_error", { type: "full", message: "Room is full." });
         return;
       }
@@ -160,7 +170,9 @@ function registerGameHandlers(io, socket) {
       socket.emit("error", { message: "Failed to join room." });
       console.error("[join_room error]", err);
     }
-  });
+  };
+  socket.on("join_room", joinRoom);
+  registerSharedActivity(socket, "BINGO", RoomStore, createRoom, joinRoom);
 
   // ─── MARK NUMBER ────────────────────────────────────────────────────────────
   socket.on("mark_number", ({ roomCode, number }) => {
@@ -175,6 +187,7 @@ function registerGameHandlers(io, socket) {
       }
 
       // Prevent duplicate marks
+      if (!Number.isInteger(number) || number < 1 || number > 25) return;
       if (room.markedNumbers.includes(number)) return;
       room.markedNumbers.push(number);
 
@@ -188,9 +201,9 @@ function registerGameHandlers(io, socket) {
           player.markedCells[r][c] = true;
         }
 
-        const prevCount = player.completedLines.length;
+        const previousLines = player.completedLines;
         player.completedLines = getCompletedLines(player.markedCells);
-        const newLines = player.completedLines.slice(prevCount);
+        const newLines = player.completedLines.filter((line) => !previousLines.includes(line));
 
         if (newLines.length > 0) {
           io.to(player.socketId).emit("line_completed", {
@@ -199,7 +212,8 @@ function registerGameHandlers(io, socket) {
           });
         }
 
-        if (checkWin(player.completedLines) && !newWinner) {
+        // The caller breaks a tie when both boards reach five lines together.
+        if (checkWin(player.completedLines) && (!newWinner || player.socketId === socket.id)) {
           newWinner = player.playerName;
         }
       }
@@ -230,6 +244,7 @@ function registerGameHandlers(io, socket) {
       if (newWinner) {
         room.gameState = "finished";
         room.winner = newWinner;
+        room.totalGames = (room.totalGames || 0) + 1;
         room.currentTurn = null;
 
         const winner = room.players.find((p) => p.playerName === newWinner);
@@ -280,6 +295,7 @@ function registerGameHandlers(io, socket) {
       const player = room.players.find((p) => p.socketId === socket.id);
       if (!player) return;
 
+      if (room.gameState !== "finished" || player.readyForRematch) return;
       player.readyForRematch = true;
 
       const allReady =
@@ -289,12 +305,9 @@ function registerGameHandlers(io, socket) {
       if (allReady) {
         room.markedNumbers = [];
         room.gameState = "playing";
+        const loser = room.players.find((p) => p.playerName !== room.winner);
+        room.currentTurn = loser.socketId;
         room.winner = null;
-        // The player who lost gets first turn next game (last winner = not first turn)
-        const loser =
-          room.players.find((p) => p.playerName !== room.winner) ||
-          room.players[0];
-        room.currentTurn = loser ? loser.socketId : room.players[0].socketId;
 
         for (const p of room.players) {
           p.board = generateBoard();
@@ -332,7 +345,7 @@ function registerGameHandlers(io, socket) {
   });
 
   // ─── LEAVE ROOM ──────────────────────────────────────────────────────────────
-  socket.on("leave_room", ({ roomCode }) => {
+  const leaveRoom = ({ roomCode }) => {
     try {
       const code = (roomCode || "").toUpperCase().trim();
       const room = RoomStore.get(code);
@@ -350,11 +363,13 @@ function registerGameHandlers(io, socket) {
 
       // Delete the room and leave room channel
       RoomStore.delete(code);
-      socket.leave(code);
+      io.in(code).socketsLeave(code);
     } catch (err) {
       console.error("[leave_room error]", err);
     }
-  });
+  };
+  socket.on("leave_room", leaveRoom);
+  socket.on("shared_leave", () => leaveRoom({ roomCode: sharedActivityCode(socket, "BINGO") }));
 
   // ─── DISCONNECT ──────────────────────────────────────────────────────────────
   socket.on("disconnect", () => {
@@ -381,7 +396,7 @@ function registerGameHandlers(io, socket) {
 
       setTimeout(() => {
         const currentRoom = RoomStore.get(disconnectedRoomCode);
-        if (!currentRoom) return;
+        if (currentRoom !== room) return;
 
         // Check if the player reconnected: their socketId would have changed
         const reconnectedPlayer = currentRoom.players.find(
@@ -404,6 +419,7 @@ function registerGameHandlers(io, socket) {
           });
         }
         RoomStore.delete(disconnectedRoomCode);
+        io.in(disconnectedRoomCode).socketsLeave(disconnectedRoomCode);
         console.log(`[Room Closed] ${disconnectedRoomCode} — ${disconnectedPlayerName} never reconnected`);
       }, 30000);
     } catch (err) {

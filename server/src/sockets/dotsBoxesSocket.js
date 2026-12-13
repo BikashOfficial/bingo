@@ -1,4 +1,5 @@
 const { generateRoomCode } = require("../utils/roomCode");
+const { canJoinActivity, registerSharedActivity, sharedActivityCode } = require("./sharedRoomSocket");
 const DotsBoxesStore = require("../services/dotsBoxesStore");
 
 // ─── Grid Constants ──────────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ function isBoxComplete(room, r, c) {
 
 /** Count boxes per player */
 function countBoxes(room) {
-  const scores = {};
+  const scores = Object.create(null);
   for (const player of room.players) {
     scores[player.playerName] = 0;
   }
@@ -145,12 +146,12 @@ function serializeGameState(room) {
 
 function registerDotsBoxesHandlers(io, socket) {
   // ─── CREATE ROOM ──────────────────────────────────────────────────────────
-  socket.on("db_create_room", ({ playerName }) => {
+  const createRoom = ({ playerName }, sharedCode) => {
     try {
-      let roomCode;
-      do {
-        roomCode = generateRoomCode();
-      } while (DotsBoxesStore.has(roomCode));
+      let roomCode = sharedCode;
+      if (!roomCode) {
+        do { roomCode = generateRoomCode(); } while (DotsBoxesStore.has(roomCode));
+      }
 
       const grid = createEmptyGrid();
       const player = {
@@ -182,15 +183,16 @@ function registerDotsBoxesHandlers(io, socket) {
       socket.emit("db_error", { message: "Failed to create room." });
       console.error("[db_create_room error]", err);
     }
-  });
+  };
+  socket.on("db_create_room", (details) => createRoom(details));
 
   // ─── JOIN ROOM ────────────────────────────────────────────────────────────
-  socket.on("db_join_room", ({ roomCode, playerName }) => {
+  const joinRoom = ({ roomCode, playerName }) => {
     try {
       const code = (roomCode || "").toUpperCase().trim();
       const room = DotsBoxesStore.get(code);
 
-      if (!room) {
+      if (!room || !canJoinActivity(socket, "DOTSBOXES", code, playerName)) {
         socket.emit("db_room_error", {
           type: "not_found",
           message: "Invalid room code.",
@@ -203,6 +205,11 @@ function registerDotsBoxesHandlers(io, socket) {
         (p) => p.playerName === playerName
       );
       if (existingIdx !== -1) {
+        const previousId = room.players[existingIdx].socketId;
+        if (previousId !== socket.id && io.sockets.sockets.has(previousId)) {
+          socket.emit("db_room_error", { message: "That name is already playing. Choose another name." });
+          return;
+        }
         const oldSocketId = room.players[existingIdx].socketId;
         room.players[existingIdx].socketId = socket.id;
 
@@ -217,9 +224,13 @@ function registerDotsBoxesHandlers(io, socket) {
         }
         socket.emit("db_room_rejoined", {
           roomCode: code,
+          firstPlayerName: room.players[0].playerName,
           player: room.players[existingIdx],
           opponent: room.players.find((_, i) => i !== existingIdx) || null,
           gameState: room.gameState,
+          winner: room.winner,
+          totalGames: room.totalGames || 0,
+          isDraw: !!room.isDraw,
           ...serializeGameState(room),
         });
         return;
@@ -233,7 +244,7 @@ function registerDotsBoxesHandlers(io, socket) {
         return;
       }
 
-      if (room.players.length >= 2) {
+      if (room.players.length >= 2 || room.players.some((p) => p.socketId === socket.id)) {
         socket.emit("db_room_error", {
           type: "full",
           message: "Room is full.",
@@ -280,7 +291,9 @@ function registerDotsBoxesHandlers(io, socket) {
       socket.emit("db_error", { message: "Failed to join room." });
       console.error("[db_join_room error]", err);
     }
-  });
+  };
+  socket.on("db_join_room", joinRoom);
+  registerSharedActivity(socket, "DOTSBOXES", DotsBoxesStore, createRoom, joinRoom);
 
   // ─── DRAW LINE ────────────────────────────────────────────────────────────
   socket.on("db_draw_line", ({ roomCode, lineType, row, col }) => {
@@ -298,6 +311,7 @@ function registerDotsBoxesHandlers(io, socket) {
       if (!player) return;
 
       // Validate and draw the line
+      if (!Number.isInteger(row) || !Number.isInteger(col)) return;
       let lineRef;
       if (lineType === "h") {
         if (row < 0 || row >= ROWS || col < 0 || col >= BOX_COLS) return;
@@ -347,6 +361,8 @@ function registerDotsBoxesHandlers(io, socket) {
 
         const p1Score = scores[room.players[0].playerName] || 0;
         const p2Score = scores[room.players[1].playerName] || 0;
+        room.isDraw = p1Score === p2Score;
+        room.totalGames = (room.totalGames || 0) + 1;
 
         if (p1Score > p2Score) {
           room.winner = room.players[0].playerName;
@@ -370,6 +386,7 @@ function registerDotsBoxesHandlers(io, socket) {
         });
 
         io.to(roomCode).emit("db_game_over", {
+          isDraw: room.isDraw,
           winner: room.winner,
           scores,
           players: room.players.map((p) => ({
@@ -410,6 +427,7 @@ function registerDotsBoxesHandlers(io, socket) {
       const player = room.players.find((p) => p.socketId === socket.id);
       if (!player) return;
 
+      if (room.gameState !== "finished" || player.readyForRematch) return;
       player.readyForRematch = true;
 
       const allReady =
@@ -420,13 +438,10 @@ function registerDotsBoxesHandlers(io, socket) {
         const grid = createEmptyGrid();
         Object.assign(room, grid);
         room.gameState = "playing";
+        const loser = room.players.find((p) => p.playerName !== room.winner);
+        room.currentTurn = room.isDraw ? room.players[0].socketId : loser.socketId;
         room.winner = null;
-
-        // Loser gets first turn
-        const loser =
-          room.players.find((p) => p.playerName !== room.winner) ||
-          room.players[0];
-        room.currentTurn = loser.socketId;
+        room.isDraw = false;
 
         for (const p of room.players) {
           p.readyForRematch = false;
@@ -454,7 +469,7 @@ function registerDotsBoxesHandlers(io, socket) {
   });
 
   // ─── LEAVE ROOM ───────────────────────────────────────────────────────────
-  socket.on("db_leave_room", ({ roomCode }) => {
+  const leaveRoom = ({ roomCode }) => {
     try {
       const code = (roomCode || "").toUpperCase().trim();
       const room = DotsBoxesStore.get(code);
@@ -470,11 +485,13 @@ function registerDotsBoxesHandlers(io, socket) {
       });
 
       DotsBoxesStore.delete(code);
-      socket.leave(code);
+      io.in(code).socketsLeave(code);
     } catch (err) {
       console.error("[db_leave_room error]", err);
     }
-  });
+  };
+  socket.on("db_leave_room", leaveRoom);
+  socket.on("shared_leave", () => leaveRoom({ roomCode: sharedActivityCode(socket, "DOTSBOXES") }));
 
   // ─── DISCONNECT (handled alongside game disconnect) ───────────────────────
   // We listen to disconnect only for DotsBoxes rooms
@@ -502,7 +519,7 @@ function registerDotsBoxesHandlers(io, socket) {
 
       setTimeout(() => {
         const currentRoom = DotsBoxesStore.get(disconnectedRoomCode);
-        if (!currentRoom) return;
+        if (currentRoom !== room) return;
 
         // Check if the player reconnected: their socketId would have changed
         const reconnectedPlayer = currentRoom.players.find(
@@ -525,6 +542,7 @@ function registerDotsBoxesHandlers(io, socket) {
           });
         }
         DotsBoxesStore.delete(disconnectedRoomCode);
+        io.in(disconnectedRoomCode).socketsLeave(disconnectedRoomCode);
         console.log(`[DB Room Closed] ${disconnectedRoomCode} — ${disconnectedPlayerName} never reconnected`);
       }, 30000);
     } catch (err) {

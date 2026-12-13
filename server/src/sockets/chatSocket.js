@@ -1,4 +1,5 @@
 const { generateRoomCode } = require("../utils/roomCode");
+const { canJoinActivity, registerSharedActivity, sharedActivityCode } = require("./sharedRoomSocket");
 
 /**
  * Ephemeral in-memory chat room store.
@@ -25,17 +26,17 @@ const ChatStore = {
  */
 function registerChatHandlers(io, socket) {
   // ─── CREATE CHAT ROOM ────────────────────────────────────────────────────────
-  socket.on("chat_create_room", ({ displayName, publicKey }) => {
+  const createRoom = ({ displayName, publicKey }, sharedCode) => {
     try {
       if (!displayName || !displayName.trim()) {
         socket.emit("chat_error", { message: "Display name is required." });
         return;
       }
 
-      let roomCode;
-      do {
-        roomCode = generateRoomCode();
-      } while (ChatStore.has(roomCode));
+      let roomCode = sharedCode;
+      if (!roomCode) {
+        do { roomCode = generateRoomCode(); } while (ChatStore.has(roomCode));
+      }
 
       const member = {
         socketId: socket.id,
@@ -68,10 +69,11 @@ function registerChatHandlers(io, socket) {
       console.error("[chat_create_room error]", err);
       socket.emit("chat_error", { message: "Failed to create room." });
     }
-  });
+  };
+  socket.on("chat_create_room", (details) => createRoom(details));
 
   // ─── JOIN CHAT ROOM ──────────────────────────────────────────────────────────
-  socket.on("chat_join_room", ({ roomCode, displayName, publicKey }) => {
+  const joinRoom = ({ roomCode, displayName, publicKey }) => {
     try {
       const code = (roomCode || "").toUpperCase().trim();
 
@@ -81,7 +83,7 @@ function registerChatHandlers(io, socket) {
       }
 
       const room = ChatStore.get(code);
-      if (!room) {
+      if (!room || !canJoinActivity(socket, "CHAT", code, displayName)) {
         socket.emit("chat_error", {
           type: "not_found",
           message: "Room not found. Check the code and try again.",
@@ -146,7 +148,9 @@ function registerChatHandlers(io, socket) {
       console.error("[chat_join_room error]", err);
       socket.emit("chat_error", { message: "Failed to join room." });
     }
-  });
+  };
+  socket.on("chat_join_room", joinRoom);
+  registerSharedActivity(socket, "CHAT", ChatStore, createRoom, joinRoom);
 
   // ─── SEND MESSAGE ────────────────────────────────────────────────────────────
   socket.on(
@@ -317,6 +321,7 @@ function registerChatHandlers(io, socket) {
   socket.on("chat_leave_room", ({ roomCode }) => {
     _handleLeave(io, socket, roomCode);
   });
+  socket.on("shared_leave", () => _handleLeave(io, socket, sharedActivityCode(socket, "CHAT")));
 
   // ─── DISCONNECT ──────────────────────────────────────────────────────────────
   socket.on("disconnect", () => {

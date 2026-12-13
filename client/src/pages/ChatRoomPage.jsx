@@ -1,17 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useParams, useNavigate } from 'react-router-dom';
 import { useChat } from '../context/ChatContext';
+import { useSharedRoom } from '../context/SharedRoomContext';
 import { useChatActions } from '../sockets/chatHandlers';
 import MessageBubble from '../components/chat/MessageBubble';
 import EmojiGifPicker from '../components/chat/EmojiGifPicker';
 import TypingIndicator from '../components/chat/TypingIndicator';
 import UserList from '../components/chat/UserList';
+import RoomInviteButton from '../components/RoomInviteButton';
+import { normalizeRoomCode, roomInvitePath } from '../utils/roomInvites';
 import { toast } from 'react-hot-toast';
 
 export default function ChatRoomPage() {
-  const { roomCode } = useParams();
+  const { roomCode: routeCode } = useParams();
   const navigate = useNavigate();
   const { state, dispatch } = useChat();
+  const { roomCode } = state;
+  const { session } = useSharedRoom();
+  const sharedCode = /^SHARED-CHAT-([A-Z0-9]{6})$/.exec(routeCode)?.[1];
   const { sendMessage, sendGif, sendImage, editMessage, unsendMessage, reactToMessage, sendTyping, leaveRoom } = useChatActions();
 
   const [text, setText] = useState('');
@@ -24,14 +30,6 @@ export default function ChatRoomPage() {
   const typingTimer = useRef(null);
   const isTypingRef = useRef(false);
   const inputRef = useRef(null);
-
-  // Redirect if not in a room on initial mount (e.g. direct link or refresh)
-  useEffect(() => {
-    if (!state.roomCode) {
-      navigate('/chat', { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run only on initial mount
 
   // Clean up typing timer on unmount
   useEffect(() => {
@@ -117,7 +115,7 @@ export default function ChatRoomPage() {
     setTimeout(() => {
       inputRef.current?.focus();
     }, 10);
-  }, [text, roomCode, replyTo, sendMessage, sendTyping]);
+  }, [text, roomCode, replyTo, sendMessage, sendTyping, setReplyTo]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -175,7 +173,7 @@ export default function ChatRoomPage() {
   const handleGif = useCallback((gifUrl) => {
     sendGif(roomCode, gifUrl, replyTo ? { id: replyTo.id, senderName: replyTo.senderName, senderAvatar: replyTo.senderAvatar, text: '🖼 GIF', type: 'gif' } : null);
     setReplyTo(null);
-  }, [roomCode, replyTo, sendGif]);
+  }, [roomCode, replyTo, sendGif, setReplyTo]);
 
   const handleSticker = useCallback((sticker) => {
     sendMessage(roomCode, sticker, null);
@@ -201,7 +199,12 @@ export default function ChatRoomPage() {
     navigate('/', { replace: true });
   };
 
-  if (!state.roomCode) return null;
+  if (sharedCode && roomCode !== routeCode) {
+    return <Navigate to={session?.code === sharedCode ? '/chat' : roomInvitePath(null, sharedCode)} replace />;
+  }
+  if (!sharedCode && (!roomCode || roomCode !== normalizeRoomCode(routeCode))) {
+    return <Navigate to={roomInvitePath('chat', routeCode)} replace />;
+  }
 
   // Filter own typing from list
   const otherTyping = state.typingUsers.filter((n) => n !== state.me?.displayName);
@@ -229,12 +232,11 @@ export default function ChatRoomPage() {
 
         <div className="chat-header-actions">
           {/* Room code chip */}
-          <button onClick={copyCode} className="room-code-chip" title="Copy room code">
+          {!sharedCode && <button onClick={copyCode} className="room-code-chip" title="Copy room code">
             <span className="room-code-text">{roomCode}</span>
             <span className="room-code-icon">{copied ? '✓' : '⎘'}</span>
-          </button>
-
-
+          </button>}
+          {!sharedCode && <RoomInviteButton section="chat" roomCode={roomCode} className="room-code-chip room-code-text" />}
 
           {/* Members button */}
           <button onClick={() => setShowUserList(true)} className="chat-icon-btn" title="Members">
@@ -258,14 +260,7 @@ export default function ChatRoomPage() {
           <div className="chat-empty">
             <span className="chat-empty-icon">👋</span>
             <p className="chat-empty-title">Room is ready!</p>
-            <p className="chat-empty-sub" style={{ marginBottom: '1.25rem' }}>
-              Invite friends to join this private room using the code below:
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', width: '100%', maxWidth: '240px' }}>
-              <button onClick={copyCode} className="btn-primary" style={{ padding: '0.625rem 1rem', fontSize: '0.875rem', borderRadius: '12px', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                <span>{copied ? '✓' : '⎘'}</span> {copied ? 'Room Code Copied!' : 'Copy Room Code'}
-              </button>
-            </div>
+            <p className="chat-empty-sub">{sharedCode ? 'Anyone in your shared room can open Chat.' : 'Invite friends with the link or room code above.'}</p>
           </div>
         )}
 

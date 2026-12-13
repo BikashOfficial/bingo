@@ -52,6 +52,7 @@ function gameReducer(state, action) {
     case 'ROOM_CREATED':
       return {
         ...state,
+        playerName: action.payload.player.playerName,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         myBoard: action.payload.player.board,
@@ -72,6 +73,7 @@ function gameReducer(state, action) {
       const ct = action.payload.currentTurn || null;
       return {
         ...state,
+        playerName: action.payload.player.playerName,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         myBoard: action.payload.player.board,
@@ -94,16 +96,23 @@ function gameReducer(state, action) {
     case 'ROOM_REJOINED':
       return {
         ...state,
+        playerName: action.payload.player.playerName,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         myBoard: action.payload.player.board,
         myMarkedCells: action.payload.player.markedCells,
         myCompletedLines: action.payload.player.completedLines,
+        bingoLetters: Array.from({ length: 5 }, (_, i) => i < action.payload.player.completedLines.length),
+        myScore: action.payload.player.score,
+        opponentScoreSession: action.payload.opponent?.score ?? 0,
+        totalGames: action.payload.totalGames ?? state.totalGames,
         opponentName: action.payload.opponent?.playerName || state.opponentName,
         markedNumbers: action.payload.markedNumbers || state.markedNumbers,
-        currentTurn: action.payload.currentTurn || state.currentTurn,
+        currentTurn: action.payload.currentTurn,
         isMyTurn: action.payload.currentTurn === action.payload.player.socketId,
-        gameState: action.payload.gameState === 'playing' ? 'playing' : state.gameState,
+        gameState: action.payload.gameState === 'waiting' ? 'lobby' : action.payload.gameState,
+        winner: action.payload.winner,
+        isWinner: action.payload.winner === action.payload.player.playerName,
         disconnectMessage: null,
       };
 
@@ -209,8 +218,6 @@ function gameReducer(state, action) {
       return {
         ...initialState,
         playerName: state.playerName,
-        myScore: state.myScore,
-        totalGames: state.totalGames,
       };
 
     case 'SET_OPPONENT_NAME':

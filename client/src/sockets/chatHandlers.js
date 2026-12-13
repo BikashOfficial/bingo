@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useRef } from "react";
+import { toast } from "react-hot-toast";
 import { useSocket } from "../context/SocketContext";
 import { useChat } from "../context/ChatContext";
 import {
@@ -214,6 +215,9 @@ export function useChatListeners() {
       }
     };
 
+    const onError = ({ message }) => toast.error(message);
+
+    socket.on("chat_error", onError);
     socket.on("chat_room_created", onRoomCreated);
     socket.on("chat_room_joined", onRoomJoined);
     socket.on("chat_new_message", onNewMessage);
@@ -227,6 +231,7 @@ export function useChatListeners() {
     socket.on("chat_receive_history_keys", onReceiveHistoryKeys);
 
     return () => {
+      socket.off("chat_error", onError);
       socket.off("chat_room_created", onRoomCreated);
       socket.off("chat_room_joined", onRoomJoined);
       socket.off("chat_new_message", onNewMessage);

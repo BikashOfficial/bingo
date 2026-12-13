@@ -2,23 +2,45 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSocket } from '../context/SocketContext';
 import { useChat } from '../context/ChatContext';
+import { useSharedRoom } from '../context/SharedRoomContext';
 import { useChatActions } from '../sockets/chatHandlers';
 import { getOrCreateKeyPair } from '../utils/crypto';
 import { toast } from 'react-hot-toast';
 import LobbyEntryTemplate from '../components/LobbyEntryTemplate';
 
-export default function ChatEntryPage() {
+export default function ChatEntryPage({ inviteCode }) {
   const navigate = useNavigate();
-  const { connected } = useSocket();
+  const { socket, connected } = useSocket();
+  const sharedRoom = useSharedRoom();
   const { state } = useChat();
   const { createRoom, joinRoom } = useChatActions();
   const [loading, setLoading] = useState(false);
+  const sharedCode = !inviteCode && sharedRoom.session ? `SHARED-CHAT-${sharedRoom.session.code}` : '';
 
   useEffect(() => {
-    if (state.roomCode) {
+    const expectedCode = sharedCode || inviteCode;
+    if (state.roomCode && (!expectedCode || state.roomCode === expectedCode)) {
       navigate(`/chat/room/${state.roomCode}`, { replace: true });
     }
-  }, [state.roomCode, navigate]);
+  }, [state.roomCode, inviteCode, sharedCode, navigate]);
+
+  useEffect(() => {
+    if (!sharedCode || !sharedRoom.connected || state.roomCode === sharedCode) return;
+    let cancelled = false;
+    getOrCreateKeyPair().then(({ publicJwk }) => {
+      if (!cancelled) socket.emit('shared_open_chat', { publicKey: publicJwk });
+    }).catch(() => {
+      if (!cancelled) {
+        toast.error('Failed to initialize encryption keys.');
+        navigate('/', { replace: true });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [sharedCode, sharedRoom.connected, state.roomCode, socket, navigate]);
+
+  if (sharedCode) {
+    return <p role="status" className="p-8 text-center text-slate-300">Opening shared chat…</p>;
+  }
 
   const handleCreate = async (playerName) => {
     if (!playerName.trim()) {
@@ -79,12 +101,12 @@ export default function ChatEntryPage() {
       icon="💬"
       features={features}
       theme="purple"
-      connected={connected}
+      inviteCode={inviteCode}
       loading={loading}
       onCreateRoom={handleCreate}
       onJoinRoom={handleJoin}
       onBack={() => navigate('/')}
-      createHint="We'll generate a shareable 6-letter code — send it to anyone you want in the room."
+      createHint="Invite friends with a link or room code."
       placeholderName="Cosmic Wolf 🐺"
     />
   );

@@ -1,48 +1,61 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL?.trim() ||
+  (import.meta.env.DEV || isLocal ? 'http://localhost:5000' : '');
 
 const SocketContext = createContext(null);
 
 // Create the socket ONCE outside React so it's never recreated on re-renders
-const socket = io(SOCKET_URL, {
+const socket = SOCKET_URL ? io(SOCKET_URL, {
   transports: ['websocket', 'polling'],
+  tryAllTransports: true,
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
   reconnectionDelayMax: 5000,
   timeout: 20000,
-  autoConnect: true,
-});
+  autoConnect: false,
+}) : null;
 
 export function SocketProvider({ children }) {
-  const [connected, setConnected] = useState(socket.connected);
+  const [connected, setConnected] = useState(socket?.connected ?? false);
+  const [connectionError, setConnectionError] = useState(
+    socket ? '' : 'Room server is not configured.',
+  );
 
   useEffect(() => {
+    if (!socket) return;
+
     const handleConnect = () => {
       setConnected(true);
+      setConnectionError('');
       console.log('[Socket] Connected:', socket.id);
     };
     const handleDisconnect = () => {
       setConnected(false);
       console.log('[Socket] Disconnected');
     };
+    const handleConnectError = () => {
+      setConnectionError('Could not reach the room server. Retrying…');
+    };
 
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
+    socket.on('connect_error', handleConnectError);
 
-    // In case already connected when effect runs
-    if (socket.connected) setConnected(true);
+    socket.connect();
 
     return () => {
       socket.off('connect', handleConnect);
       socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleConnectError);
     };
   }, []);
 
   return (
-    <SocketContext.Provider value={{ socket, connected }}>
+    <SocketContext.Provider value={{ socket, connected, connectionError }}>
       {children}
     </SocketContext.Provider>
   );

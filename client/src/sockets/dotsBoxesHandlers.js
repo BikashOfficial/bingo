@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { useSocket } from "../context/SocketContext";
 import { useDotsBoxes } from "../context/DotsBoxesContext";
+import { useRoomReturnPath } from "../context/SharedRoomContext";
 
 const DB_EVENTS = [
   "db_room_created",
@@ -29,6 +30,7 @@ export function useDotsBoxesListeners() {
   const { socket, connected } = useSocket();
   const { state, dispatch } = useDotsBoxes();
   const navigate = useNavigate();
+  const returnPath = useRoomReturnPath('dotsboxes');
   const stateRef = useRef(state);
 
   useEffect(() => {
@@ -68,7 +70,9 @@ export function useDotsBoxesListeners() {
     // ── Room Rejoined (reconnect) ─────────────────────────────────────────
     socket.on("db_room_rejoined", (data) => {
       dispatch({ type: "DB_ROOM_REJOINED", payload: data });
-      if (data.gameState === "finished") {
+      if (data.gameState === "waiting") {
+        navigate("/dotsboxes/lobby");
+      } else if (data.gameState === "finished") {
         navigate("/dotsboxes/result");
       } else {
         navigate("/dotsboxes/game");
@@ -89,20 +93,11 @@ export function useDotsBoxesListeners() {
     socket.on("db_game_started", (data) => {
       dispatch({ type: "DB_GAME_STARTED", payload: data });
       navigate("/dotsboxes/game");
-      toast.success("Game started! Your turn to draw! 🔲", { icon: "🎯" });
     });
 
     // ── Line Drawn ────────────────────────────────────────────────────────
     socket.on("db_line_drawn", (data) => {
       dispatch({ type: "DB_LINE_DRAWN", payload: data });
-      if (data.completedBoxes && data.completedBoxes.length > 0) {
-        const count = data.completedBoxes.length;
-        toast(`${data.drawnBy} claimed ${count} box${count > 1 ? 'es' : ''}! Extra turn! 🎉`, {
-          icon: "⭐",
-          style: { background: "#92400e", color: "#fff" },
-          duration: 1500,
-        });
-      }
     });
 
     // ── Game Over ─────────────────────────────────────────────────────────
@@ -128,7 +123,6 @@ export function useDotsBoxesListeners() {
     socket.on("db_game_reset", (data) => {
       dispatch({ type: "DB_GAME_RESET", payload: data });
       navigate("/dotsboxes/game");
-      toast.success("New game started!", { icon: "🔄" });
     });
 
     // ── Opponent wants rematch ────────────────────────────────────────────
@@ -152,11 +146,11 @@ export function useDotsBoxesListeners() {
     socket.on("db_room_closed", ({ message }) => {
       dispatch({ type: "DB_LEAVE_ROOM" });
       toast.error(message, { duration: 5000 });
-      navigate("/dotsboxes");
+      if (window.location.pathname.startsWith('/dotsboxes')) navigate(returnPath);
     });
 
     return () => {
       DB_EVENTS.forEach((e) => socket.off(e));
     };
-  }, [socket, dispatch, navigate]);
+  }, [socket, dispatch, navigate, returnPath]);
 }

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { useSocket } from "../context/SocketContext";
 import { useGame } from "../context/GameContext";
+import { useRoomReturnPath } from "../context/SharedRoomContext";
 
 /**
  * Registers all Socket.IO event listeners and maps them to GameContext actions.
@@ -13,6 +14,7 @@ export function useSocketHandlers() {
   const { socket, connected } = useSocket();
   const { state, dispatch } = useGame();
   const navigate = useNavigate();
+  const returnPath = useRoomReturnPath('bingo');
   // Track which socket ID we've already registered on to avoid duplicate listeners
   const registeredSocketIdRef = useRef(null);
 
@@ -49,7 +51,9 @@ export function useSocketHandlers() {
     // ── Room Rejoined (reconnect) ─────────────────────────────────────────────
     socket.on("room_rejoined", (data) => {
       dispatch({ type: "ROOM_REJOINED", payload: data });
-      if (data.gameState === "finished") {
+      if (data.gameState === "waiting") {
+        navigate("/bingo/lobby");
+      } else if (data.gameState === "finished") {
         navigate("/bingo/result");
       } else {
         navigate("/bingo/game");
@@ -66,7 +70,6 @@ export function useSocketHandlers() {
     socket.on("game_started", (data) => {
       dispatch({ type: "GAME_STARTED", payload: data });
       navigate("/bingo/game");
-      toast.success("Game started! Good luck! 🎲", { icon: "🎯" });
     });
 
     // ── Private board data ────────────────────────────────────────────────────
@@ -82,20 +85,6 @@ export function useSocketHandlers() {
     // ── A number was marked globally ──────────────────────────────────────────
     socket.on("number_marked", (data) => {
       dispatch({ type: "NUMBER_MARKED", payload: data });
-    });
-
-    // ── Line completed ────────────────────────────────────────────────────────
-    socket.on("line_completed", ({ completedLines, newLines }) => {
-      const lineCount = newLines.length;
-      const letters = ["B", "I", "N", "G", "O"];
-      const totalNow = completedLines.length;
-      toast(
-        `Line ${totalNow} complete! ${totalNow < 5 ? letters[totalNow - 1] + " ✓" : "BINGO!"}`,
-        {
-          icon: totalNow === 5 ? "🎉" : "⚡",
-          style: { background: "#7c3aed", color: "#fff" },
-        },
-      );
     });
 
     // ── BINGO won ─────────────────────────────────────────────────────────────
@@ -138,7 +127,6 @@ export function useSocketHandlers() {
     socket.on("game_reset", (data) => {
       dispatch({ type: "GAME_RESET", payload: data });
       navigate("/bingo/game");
-      toast.success("New game started!", { icon: "🔄" });
     });
 
     // ── Opponent wants rematch ────────────────────────────────────────────────
@@ -150,7 +138,7 @@ export function useSocketHandlers() {
     socket.on("room_closed", ({ message }) => {
       dispatch({ type: "LEAVE_ROOM" });
       toast.error(message, { duration: 5000 });
-      navigate("/bingo");
+      if (window.location.pathname.startsWith('/bingo')) navigate(returnPath);
     });
 
     return () => {
@@ -176,5 +164,5 @@ export function useSocketHandlers() {
       ];
       events.forEach((e) => socket.off(e));
     };
-  }, [socket, dispatch, navigate]);
+  }, [socket, dispatch, navigate, returnPath]);
 }

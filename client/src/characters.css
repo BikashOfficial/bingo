@@ -1,0 +1,105 @@
+.character {
+  display: block;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.character::before {
+  content: "";
+  display: block;
+  aspect-ratio: 1;
+  background: url('/rivals.png') 0 0 / 200% 200% no-repeat;
+  transform: scaleX(var(--facing,1));
+}
+.character[data-character=vio]::before {
+  background-position: 100% 0;
+  clip-path: polygon(0 0,100% 0,100% 96%,65% 96%,65% 100%,0 100%);
+}
+.character[data-character=pixel]::before { background-position: 0 100%; }
+.character[data-character=bolt]::before {
+  background-position: 100% 96.6%;
+  clip-path: polygon(0 3%,60% 3%,60% 0,100% 0,100% 100%,0 100%);
+}
+.character:is([data-character=remix],[data-character=finn],[data-character=hop],[data-character=roy])::before {
+  background-image: url('/crew.png');
+}
+.character[data-character=finn]::before { background-position: 100% 0; }
+.character[data-character=hop]::before { background-position: 0 100%; }
+.character[data-character=roy]::before { background-position: 100% 100%; }
+.character:is([data-character=vio],[data-character=bolt]) { --facing: -1; }
+.hero-toy .character,.rival[data-second=true] .character { scale: -1 1; }
+.hero-toy .character {
+  width: 92%;
+  position: absolute;
+  z-index: 1;
+  animation: toy-float 5s ease-in-out infinite;
+  filter: drop-shadow(0 12px 10px #35107544);
+}
+.round-panel .round-character { width: 134px; margin-top: -68px; }
+.profile-button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid #ffffff50;
+  border-radius: 28px;
+  padding: 4px 15px 4px 6px;
+  margin-top: 16px;
+  background: #22076763;
+  color: white;
+  font-size: 13px;
+}
+.profile-button .character { width: 38px; }
+.profile-button strong { font-size: 18px; }
+.profile-button span { color: #ffe990; }
+.profile-button:hover { background: #20075a90; }
+.waiting-profile .profile-button { width: fit-content; margin: auto; background: #49269b; }
+.waiting-profile .profile-button strong { color: white; }
+.waiting-profile .character-picker button { width: auto; }
+.waiting-profile .character-picker header button { width: 36px; }
+.character-picker {
+  margin: auto;
+  width: min(94vw,680px);
+  max-height: 92svh;
+  padding: clamp(16px,3vw,28px);
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 28px;
+  border: 1px solid var(--outline);
+  box-shadow: 0 24px 80px #09012680;
+}
+.character-picker::backdrop { background: #100934ae; backdrop-filter: blur(7px); }
+.character-picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.character-picker h2 { margin: 0; font-size: clamp(21px,4vw,30px); }
+.character-picker header button { background: var(--well); width: 36px; height: 36px; border-radius: 50%; font-size: 22px; }
+.character-list { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.character-list button {
+  position: relative;
+  border-radius: 20px;
+  padding: 12px 6px;
+  background: radial-gradient(ellipse at 50% 25%,#9f78ff55,transparent 70%),var(--well);
+  border: 2px solid transparent;
+}
+.character-list .character { width: min(95%,18svh); margin: auto; transition: transform .2s; }
+.character-list button:hover .character { transform: translateY(-4px) rotate(-4deg); }
+.character-list strong { display: block; font-size: 19px; margin: 7px 0 2px; }
+.character-list small { color: var(--muted); font-size: 12px; }
+.character-list [aria-pressed=true] { border-color: var(--purple); }
+.character-list [aria-pressed=true]::after {
+  content: "✓";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  color: #351961;
+  background: #ffdc61;
+  border-radius: 50%;
+  width: 24px;
+  font-weight: 900;
+}
+@media (max-width:740px) {
+  .club-hero .hero-toy { top: 82px; width: min(36%,137px); }
+}
+@media (max-width:540px) {
+  .character-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .character-list .character { width: clamp(66px,11svh,104px); }
+  .character-list button { padding: 6px; }
+  .character-list strong { font-size: 16px; margin: 3px 0 0; }
+}

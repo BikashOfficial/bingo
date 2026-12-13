@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useSocket } from '../context/SocketContext';
 import { useDotsBoxes } from '../context/DotsBoxesContext';
 import { toast } from 'react-hot-toast';
-import LobbyEntryTemplate from '../components/LobbyEntryTemplate';
+import GameEntry from '../components/GameEntry';
 
-export default function DotsBoxesHomePage() {
-  const navigate = useNavigate();
+export default function DotsBoxesHomePage({ inviteCode }) {
   const { socket, connected } = useSocket();
   const { state, dispatch } = useDotsBoxes();
   const [loading, setLoading] = useState(false);
@@ -48,27 +46,14 @@ export default function DotsBoxesHomePage() {
     setTimeout(() => setLoading(false), 4000);
   };
 
-  const features = [
-    { icon: '⚔️', text: '1v1 turn-based battle' },
-    { icon: '🧠', text: 'Strategy & logic' },
-    { icon: '📈', text: 'Real-time scoreboard' },
-  ];
-
   return (
-    <LobbyEntryTemplate
-      title="DOTS & BOXES"
-      subtitle="Claim the most boxes to win 🏆"
-      icon="🔲"
-      features={features}
-      theme="orange"
+    <GameEntry
+      title="Dots & Boxes"
       initialPlayerName={state.playerName || ''}
-      connected={connected}
+      inviteCode={inviteCode}
       loading={loading}
       onCreateRoom={handleCreateRoom}
       onJoinRoom={handleJoinRoom}
-      onBack={() => navigate('/')}
-      createHint="Create a private room and invite a friend using the room code."
-      placeholderName="Enter your name..."
     />
   );
 }

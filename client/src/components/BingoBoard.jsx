@@ -37,19 +37,7 @@ function getLineCoords(lineIdx) {
   return { x1: 100 - pad, y1: pad, x2: pad, y2: 100 - pad };
 }
 
-/**
- * BingoBoard — Renders the player's own 5×5 board with:
- * - Red cells for marked numbers
- * - Animated SVG red strike-through lines on completed rows/cols/diagonals
- *
- * @param {number[][]}  board           — 5×5 grid of numbers
- * @param {boolean[][]} markedCells     — 5×5 marked state
- * @param {number[]}    completedLines  — indices of completed lines
- * @param {boolean}     isMyTurn        — whether it's this player's turn
- * @param {function}    onCellClick     — (number) => void
- * @param {string}      label           — board label
- */
-function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellClick, label }) {
+function BingoBoard({ board, markedCells, markedNumbers, completedLines = [], isMyTurn, onCellClick }) {
   const boardRef = useRef(null);
 
   // Loading skeleton
@@ -77,33 +65,7 @@ function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellC
   };
 
   return (
-    <div className="card board-glow">
-      {/* Label */}
-      {label && (
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-sm font-bold text-violet-300 tracking-wide">{label}</span>
-          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-            isMyTurn
-              ? 'bg-green-500/20 text-green-300 border border-green-500/30 animate-pulse'
-              : 'bg-slate-700/50 text-slate-500 border border-slate-600/30'
-          }`}>
-            {isMyTurn ? '🟢 Your Turn' : '⏳ Wait...'}
-          </span>
-        </div>
-      )}
-
-      {/* Column header letters */}
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2 mb-1.5">
-        {['B', 'I', 'N', 'G', 'O'].map((l) => (
-          <div
-            key={l}
-            className="flex items-center justify-center text-xs font-black text-violet-400/60 tracking-widest"
-          >
-            {l}
-          </div>
-        ))}
-      </div>
-
+    <div>
       {/* Board grid + SVG overlay container */}
       <div className="relative" ref={boardRef}>
         {/* Grid */}
@@ -113,7 +75,8 @@ function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellC
               <BingoCell
                 key={`${r}-${c}`}
                 value={num}
-                marked={markedCells?.[r]?.[c] || false}
+                latest={num === markedNumbers.at(-1)}
+                marked={markedCells?.[r]?.[c] || markedNumbers.includes(num)}
                 completed={isCellInCompletedLine(r, c)}
                 isMyTurn={isMyTurn}
                 onClick={onCellClick}
@@ -141,11 +104,8 @@ function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellC
             </defs>
             {completedLines.map((lineIdx, i) => {
               const colors = [
-                '#22c55e', // green
-                '#3b82f6', // blue
-                '#eab308', // yellow
-                '#ffffff', // white
-                '#000000'  // black
+                'var(--line-green)', 'var(--line-blue)', 'var(--line-gold)',
+                'var(--line-white)', 'var(--line-black)'
               ];
               const strokeColor = colors[i % colors.length];
               const { x1, y1, x2, y2 } = getLineCoords(lineIdx);
@@ -155,7 +115,7 @@ function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellC
                   x1={x1} y1={y1}
                   x2={x2} y2={y2}
                   stroke={strokeColor}
-                  strokeWidth="3.5"
+                  strokeWidth="1.4"
                   strokeLinecap="round"
                   strokeOpacity="0.65"
                   filter="url(#glow-line)"
@@ -171,15 +131,6 @@ function BingoBoard({ board, markedCells, completedLines = [], isMyTurn, onCellC
         )}
       </div>
 
-      {/* Completed lines count */}
-      {completedLines.length > 0 && (
-        <div className="mt-3 text-center">
-          <span className="text-xs font-semibold text-red-400">
-            {completedLines.length} line{completedLines.length !== 1 ? 's' : ''} complete
-            {completedLines.length === 5 ? ' — BINGO! 🎉' : ''}
-          </span>
-        </div>
-      )}
     </div>
   );
 }

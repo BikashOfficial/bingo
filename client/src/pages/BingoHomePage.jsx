@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useSocket } from '../context/SocketContext';
 import { useGame } from '../context/GameContext';
 import { toast } from 'react-hot-toast';
-import LobbyEntryTemplate from '../components/LobbyEntryTemplate';
+import GameEntry from '../components/GameEntry';
 
-export default function BingoHomePage() {
-  const navigate = useNavigate();
+export default function BingoHomePage({ inviteCode }) {
   const { socket, connected } = useSocket();
   const { state, dispatch } = useGame();
   const [loading, setLoading] = useState(false);
@@ -48,27 +46,14 @@ export default function BingoHomePage() {
     setTimeout(() => setLoading(false), 4000);
   };
 
-  const features = [
-    { icon: '🎯', text: 'Live matching' },
-    { icon: '⚡', text: 'Instant play' },
-    { icon: '🔄', text: 'Automatic sync' },
-  ];
-
   return (
-    <LobbyEntryTemplate
-      title="BINGO"
-      subtitle="Real-time multiplayer fun 🎮"
-      icon="🎱"
-      features={features}
-      theme="indigo"
+    <GameEntry
+      title="Bingo"
       initialPlayerName={state.playerName || ''}
-      connected={connected}
+      inviteCode={inviteCode}
       loading={loading}
       onCreateRoom={handleCreateRoom}
       onJoinRoom={handleJoinRoom}
-      onBack={() => navigate('/')}
-      createHint="Create a private room and invite a friend using the room code."
-      placeholderName="Enter your name..."
     />
   );
 }

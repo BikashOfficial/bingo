@@ -4,7 +4,10 @@ import { SocketProvider } from './context/SocketContext';
 import { GameProvider } from './context/GameContext';
 import { ChatProvider } from './context/ChatContext';
 import { DotsBoxesProvider } from './context/DotsBoxesContext';
+import { SharedRoomProvider } from './context/SharedRoomContext';
 import LandingPage from './pages/LandingPage';
+import HeistPage from './pages/HeistPage';
+import JoinRoomPage from './pages/JoinRoomPage';
 import ChatEntryPage from './pages/ChatEntryPage';
 import ChatRoomPage from './pages/ChatRoomPage';
 import BingoHomePage from './pages/BingoHomePage';
@@ -40,6 +43,7 @@ export default function App() {
       <GameProvider>
         <ChatProvider>
           <DotsBoxesProvider>
+            <SharedRoomProvider>
             <BrowserRouter>
               <GameSocketManager />
               <ChatSocketManager />
@@ -47,6 +51,8 @@ export default function App() {
               <Routes>
                 {/* ── Landing ─────────────────────────── */}
                 <Route path="/" element={<LandingPage />} />
+                <Route path="/heist" element={<HeistPage />} />
+                <Route path="/join/:section?/:roomCode?" element={<JoinRoomPage />} />
 
                 {/* ── Chat Room ───────────────────────── */}
                 <Route path="/chat" element={<ChatEntryPage />} />
@@ -68,6 +74,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
+            </SharedRoomProvider>
 
             {/* Global Toast Notifications */}
             <Toaster

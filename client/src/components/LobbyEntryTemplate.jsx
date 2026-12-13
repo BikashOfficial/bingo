@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
+import { useSocket } from '../context/SocketContext';
 
 /* ─── Inject styles once ─── */
 const STYLES = `
@@ -666,7 +667,7 @@ export default function LobbyEntryTemplate({
   features = [],
   theme = 'purple',
   initialPlayerName = '',
-  connected = false,
+  inviteCode = '',
   loading = false,
   onCreateRoom,
   onJoinRoom,
@@ -677,8 +678,21 @@ export default function LobbyEntryTemplate({
   onlinePlayers = null,
 }) {
   const [playerName, setPlayerName] = useState(initialPlayerName);
-  const [roomCode, setRoomCode] = useState('');
-  const [tab, setTab] = useState('create');
+  const [roomCode, setRoomCode] = useState(inviteCode);
+  const [tab, setTab] = useState(inviteCode ? 'join' : 'create');
+  const { connected, connectionError } = useSocket();
+  const canSubmit = connected && !loading && !!playerName.trim() &&
+    (tab === 'create' || roomCode.length === 6);
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    if (tab === 'create') {
+      onCreateRoom?.(playerName);
+    } else {
+      onJoinRoom?.(roomCode, playerName);
+    }
+  };
 
   const t = THEMES[theme] || THEMES.purple;
 
@@ -770,8 +784,8 @@ export default function LobbyEntryTemplate({
         </div>
 
         {/* ── RIGHT PANEL ── */}
-        <div className="let-right">
-          <p className="let-right-heading">Get into the game</p>
+        <form className="let-right" onSubmit={handleSubmit}>
+          <p className="let-right-heading">{inviteCode ? 'Join invited room' : 'Get into the game'}</p>
 
           {/* Name field */}
           <div className="let-field">
@@ -785,7 +799,6 @@ export default function LobbyEntryTemplate({
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value.slice(0, 20))}
                 maxLength={20}
-                onKeyDown={(e) => e.key === 'Enter' && (tab === 'create' ? handleCreate() : handleJoin())}
                 autoComplete="off"
               />
               <span className="let-char-count">{playerName.length}/20</span>
@@ -796,20 +809,24 @@ export default function LobbyEntryTemplate({
           <div className="let-divider" />
 
           {/* Tabs */}
-          <div className="let-tabs">
-            <button
-              className={`let-tab${tab === 'create' ? ' let-tab-active' : ''}`}
-              onClick={() => setTab('create')}
-            >
-              ✨ Create
-            </button>
-            <button
-              className={`let-tab${tab === 'join' ? ' let-tab-active' : ''}`}
-              onClick={() => setTab('join')}
-            >
-              🚀 Join
-            </button>
-          </div>
+          {!inviteCode && (
+            <div className="let-tabs">
+              <button
+                type="button"
+                className={`let-tab${tab === 'create' ? ' let-tab-active' : ''}`}
+                onClick={() => setTab('create')}
+              >
+                ✨ Create
+              </button>
+              <button
+                type="button"
+                className={`let-tab${tab === 'join' ? ' let-tab-active' : ''}`}
+                onClick={() => setTab('join')}
+              >
+                🚀 Join
+              </button>
+            </div>
+          )}
 
           {/* Create panel */}
           {tab === 'create' && (
@@ -817,8 +834,8 @@ export default function LobbyEntryTemplate({
               {createHint && <p className="let-hint">{createHint}</p>}
               <button
                 className="let-btn"
-                onClick={() => onCreateRoom && onCreateRoom(playerName)}
-                disabled={loading || !connected || !playerName.trim()}
+                type="submit"
+                disabled={!canSubmit}
               >
                 {loading ? <Spinner /> : (
                   <>
@@ -841,9 +858,9 @@ export default function LobbyEntryTemplate({
                     className="let-input let-input-code"
                     placeholder="XXXXXX"
                     value={roomCode}
+                    readOnly={!!inviteCode}
                     onChange={(e) => setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
                     maxLength={6}
-                    onKeyDown={(e) => e.key === 'Enter' && roomCode.length === 6 && onJoinRoom && onJoinRoom(roomCode, playerName)}
                     autoComplete="off"
                     spellCheck={false}
                   />
@@ -851,8 +868,8 @@ export default function LobbyEntryTemplate({
               </div>
               <button
                 className="let-btn"
-                onClick={() => onJoinRoom && onJoinRoom(roomCode, playerName)}
-                disabled={loading || !connected || roomCode.length < 6 || !playerName.trim()}
+                type="submit"
+                disabled={!canSubmit}
               >
                 {loading ? <Spinner /> : (
                   <>
@@ -865,11 +882,11 @@ export default function LobbyEntryTemplate({
           )}
 
           {/* Connection badge */}
-          <div className={`let-conn ${connected ? 'let-conn-ok' : 'let-conn-off'}`}>
+          <div role="status" className={`let-conn ${connected ? 'let-conn-ok' : 'let-conn-off'}`}>
             <span className="let-conn-dot" />
-            {connected ? 'Connected & ready' : 'Connecting…'}
+            {connected ? 'Connected & ready' : connectionError || 'Connecting…'}
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );

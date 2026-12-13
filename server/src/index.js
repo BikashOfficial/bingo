@@ -7,24 +7,29 @@ const mongoose = require('mongoose');
 const { registerGameHandlers } = require('./sockets/gameSocket');
 const { registerChatHandlers } = require('./sockets/chatSocket');
 const { registerDotsBoxesHandlers } = require('./sockets/dotsBoxesSocket');
+const { registerSharedRoomHandlers } = require('./sockets/sharedRoomSocket');
+const { registerHeistHandlers } = require('./sockets/heistSocket');
 
 const app = express();
 const server = http.createServer(app);
 
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const clientOrigins = new Set(['http://localhost:5173', 'http://localhost:4173']);
+for (const url of (process.env.CLIENT_URL || '').split(',')) {
+  if (url.trim()) clientOrigins.add(new URL(url.trim()).origin);
+}
+const corsOptions = { origin: [...clientOrigins], credentials: true };
 
 const io = new Server(server, {
   cors: {
-    origin: [CLIENT_URL, 'http://localhost:5173', 'http://localhost:4173'],
+    ...corsOptions,
     methods: ['GET', 'POST'],
-    credentials: true,
   },
   pingTimeout: 60000,
   pingInterval: 25000,
 });
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
-app.use(cors({ origin: [CLIENT_URL, 'http://localhost:5173', 'http://localhost:4173'], credentials: true }));
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // ─── REST Routes ─────────────────────────────────────────────────────────────
@@ -44,6 +49,8 @@ io.on('connection', (socket) => {
   registerGameHandlers(io, socket);
   registerChatHandlers(io, socket);
   registerDotsBoxesHandlers(io, socket);
+  registerSharedRoomHandlers(io, socket);
+  registerHeistHandlers(socket);
 });
 
 // ─── MongoDB ─────────────────────────────────────────────────────────────────
@@ -54,7 +61,7 @@ function startServer() {
   server.listen(PORT, () => {
     console.log(`\n🎲 Bingo Server running on http://localhost:${PORT}`);
     console.log(`🔌 Socket.IO ready`);
-    console.log(`📦 Client URL: ${CLIENT_URL}\n`);
+    console.log(`📦 Client origins: ${[...clientOrigins].join(', ')}\n`);
   });
 }
 

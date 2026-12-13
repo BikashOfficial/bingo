@@ -3,6 +3,7 @@ import { createContext, useContext, useReducer } from 'react';
 const initialState = {
   // Player info
   playerName: '',
+  firstPlayerName: '',
   roomCode: '',
   mySocketId: '',
 
@@ -50,6 +51,7 @@ function dotsBoxesReducer(state, action) {
     case 'DB_ROOM_CREATED':
       return {
         ...state,
+        playerName: action.payload.player.playerName,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         gameState: 'lobby',
@@ -63,6 +65,7 @@ function dotsBoxesReducer(state, action) {
     case 'DB_ROOM_JOINED': {
       return {
         ...state,
+        playerName: action.payload.player.playerName,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         opponentName: action.payload.opponent?.playerName || '',
@@ -78,11 +81,17 @@ function dotsBoxesReducer(state, action) {
     case 'DB_ROOM_REJOINED': {
       const ct = action.payload.currentTurn || null;
       const scores = action.payload.scores || {};
-      const myScoreVal = scores[state.playerName] || 0;
+      const playerName = action.payload.player.playerName;
+      const myScoreVal = scores[playerName] || 0;
       const oppName = action.payload.opponent?.playerName || state.opponentName;
       const oppScoreVal = scores[oppName] || 0;
       return {
         ...state,
+        playerName,
+        firstPlayerName: action.payload.firstPlayerName ?? state.firstPlayerName,
+        mySessionScore: action.payload.player.score,
+        opponentSessionScore: action.payload.opponent?.score ?? 0,
+        totalGames: action.payload.totalGames ?? state.totalGames,
         roomCode: action.payload.roomCode,
         mySocketId: action.payload.player.socketId,
         opponentName: oppName,
@@ -94,7 +103,10 @@ function dotsBoxesReducer(state, action) {
         myScore: myScoreVal,
         opponentScore: oppScoreVal,
         drawnLineCount: action.payload.drawnLineCount || 0,
-        gameState: action.payload.gameState === 'finished' ? 'finished' : 'playing',
+        gameState: action.payload.gameState === 'waiting' ? 'lobby' : action.payload.gameState,
+        winner: action.payload.winner,
+        isWinner: !action.payload.isDraw && action.payload.winner === playerName,
+        isDraw: action.payload.isDraw ?? action.payload.winner === 'draw',
         disconnectMessage: null,
       };
     }
@@ -106,6 +118,7 @@ function dotsBoxesReducer(state, action) {
       const ct = action.payload.currentTurn || null;
       return {
         ...state,
+        firstPlayerName: action.payload.players[0].playerName,
         opponentName: opponent?.playerName || state.opponentName,
         horizontalLines: action.payload.horizontalLines,
         verticalLines: action.payload.verticalLines,
@@ -157,8 +170,8 @@ function dotsBoxesReducer(state, action) {
       return {
         ...state,
         winner: action.payload.winner,
-        isWinner: action.payload.winner === state.playerName,
-        isDraw: action.payload.winner === 'draw',
+        isWinner: !action.payload.isDraw && action.payload.winner === state.playerName,
+        isDraw: action.payload.isDraw ?? action.payload.winner === 'draw',
         gameState: 'finished',
         currentTurn: null,
         isMyTurn: false,
@@ -209,8 +222,6 @@ function dotsBoxesReducer(state, action) {
       return {
         ...initialState,
         playerName: state.playerName,
-        mySessionScore: state.mySessionScore,
-        totalGames: state.totalGames,
       };
 
     default:

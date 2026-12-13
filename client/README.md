@@ -1,5 +1,15 @@
 # React + Vite
 
+## Deploying room invites on Vercel
+
+Deploy the Vite frontend on Vercel. The repository root and `client` both have a Vercel configuration for opening invite links directly, including after a refresh.
+
+1. Run `npm start` from `server` on a Node.js host that keeps one Socket.IO process running. Room membership and game state live in that process, so hosts and guests must reach the same instance.
+2. Set the server's `CLIENT_URL` to the public Vercel site origin, such as `https://your-app.vercel.app`. To allow additional frontend origins, enter them as a comma-separated list. Restart the room server after changing this value.
+3. Set `VITE_SOCKET_URL` in the Vercel project to the room server's public HTTPS origin, then redeploy. Vite reads this value at build time. Set it for the Preview environment too if previews should support joining rooms.
+
+Create a shared room on the deployed home page and copy its invite link. Open the link in a separate browser session and join with a different name. Both players can then open Bingo, Dots & Boxes, and Chat from the home page using the same room membership. Guests can also type the shared invitation code on the home page.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

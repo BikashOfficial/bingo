@@ -4,7 +4,7 @@ export const LIVE_GAMES = [
     emoji: "💬",
     name: "Chat Room",
     tagline: "Talk. No signup. Ever.",
-    desc: "Spin up a private room in seconds. Share the code, end-to-end encrypted.",
+    desc: "Talk with friends in your shared room using end-to-end encryption.",
     players: "12k",
     bg: "linear-gradient(140deg,#4c1d95 0%,#7c3aed 60%,#6d28d9 100%)",
     accent: "#a855f7",
@@ -40,6 +40,11 @@ export const LIVE_GAMES = [
     glow: "rgba(245,158,11,.5)",
     glowLight: "rgba(245,158,11,.22)",
     path: "/dotsboxes",
+  },
+  {
+    id: "heist",
+    name: "Midnight Heist",
+    path: "/heist",
   },
 ];
 
